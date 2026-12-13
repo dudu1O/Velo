@@ -91,7 +91,7 @@ input[type=file]{display:none}
 <div class="btns"><button class="go" id="go">Démarrer</button><button id="menu">Menu</button></div>
 </div>
 <div id="sheet" hidden><div>
-<h2>Menu · v9<button id="shx">✕</button></h2>
+<h2>Menu · v10<button id="shx">✕</button></h2>
 <div class="g2"><div class="c"><small>Vitesse max</small><strong id="max">0.0</strong><em>km/h</em></div><div class="c"><small>Altitude</small><strong id="alt">–</strong><em>m</em></div></div>
 <div class="g2"><label class="btn">Importer GPX<input type="file" id="file" accept=".gpx,application/gpx+xml,text/xml,application/xml"></label><button id="exp">Exporter GPX</button><button id="clr" hidden>Retirer GPX</button><button id="rst">Remise à zéro</button></div>
 </div></div>
@@ -160,7 +160,7 @@ function turns(r){
  return out;
 }
 function climbs(r){
- var e=r.sm,C=r.cum,n=e.length,T=5,piv=[],dir=0,lo=0,hi=0,out=[],i;
+ var e=r.sm,C=r.cum,n=e.length,T=2,piv=[],dir=0,lo=0,hi=0,out=[],i;
  for(i=1;i<n;i++){
   if(e[i]>e[hi])hi=i;if(e[i]<e[lo])lo=i;
   if(dir<=0&&e[i]-e[lo]>=T){piv.push({i:lo,v:1});dir=1;hi=i}
@@ -170,7 +170,7 @@ function climbs(r){
  for(i=0;i+1<piv.length;i++){
   if(!piv[i].v||piv[i+1].v)continue;
   var a=piv[i].i,b=piv[i+1].i,g=e[b]-e[a],l=C[b]-C[a];
-  if(g>=10&&l>0&&g/l>=.02)out.push({s:C[a],e:C[b],g:g,ia:a,ib:b});
+  if(l>=500&&g/l>=.025)out.push({s:C[a],e:C[b],g:g,ia:a,ib:b});
  }
  return out;
 }
@@ -193,8 +193,9 @@ function parseGpx(txt){
  var r={pts:pts,cum:cum,total:t,ele:null,climbs:[]};
  if(ok>pts.length*.5){
   for(i=0;i<ele.length;i++)if(isNaN(ele[i]))ele[i]=i?ele[i-1]:ele[ele.findIndex(function(x){return!isNaN(x)})];
-  var sm=ele.map(function(_,i){var a=0,c=0;for(var j=Math.max(0,i-4);j<=Math.min(ele.length-1,i+4);j++){a+=ele[j];c++}return a/c});
-  var asc=[0];for(i=1;i<sm.length;i++)asc.push(asc[i-1]+Math.max(0,sm[i]-sm[i-1]));
+  var sm=[],q0=0,q1=0;
+  for(i=0;i<ele.length;i++){while(cum[i]-cum[q0]>40)q0++;while(q1+1<ele.length&&cum[q1+1]-cum[i]<=40)q1++;var a=0;for(var j=q0;j<=q1;j++)a+=ele[j];sm.push(a/(q1-q0+1))}
+  var asc=[0],ref=sm[0];for(i=1;i<sm.length;i++){var up=0;if(Math.abs(sm[i]-ref)>=4){if(sm[i]>ref)up=sm[i]-ref;ref=sm[i]}asc.push(asc[i-1]+up)}
   r.sm=sm;r.asc=asc;r.min=Math.min.apply(0,sm);r.max=Math.max.apply(0,sm);r.climbs=climbs(r);
   r.gr=sm.map(function(){return 0});
   for(var k=1,q=0;k<sm.length;k++){while(q+1<k&&cum[k]-cum[q+1]>=60)q++;if(cum[k]-cum[q]>=40)r.gr[k]=(sm[k]-sm[q])/(cum[k]-cum[q])*100}
@@ -243,7 +244,7 @@ function onPos(p){
  if(c.altitude!=null){
   st.alt=c.altitude;
   if(st.lastAlt==null)st.lastAlt=c.altitude;
-  else if(Math.abs(c.altitude-st.lastAlt)>=3){if(st.run&&c.altitude>st.lastAlt)st.asc+=c.altitude-st.lastAlt;st.lastAlt=c.altitude}
+  else if(Math.abs(c.altitude-st.lastAlt)>=4){if(st.run&&c.altitude>st.lastAlt)st.asc+=c.altitude-st.lastAlt;st.lastAlt=c.altitude}
  }
  var hd=null;
  if(s>1.5&&c.heading!=null&&!isNaN(c.heading))hd=c.heading;
