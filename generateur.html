@@ -36,7 +36,7 @@ input{display:block;width:100%;margin-top:4px;padding:11px;font:inherit;font-siz
 <header><h1>🧭 Générer un parcours</h1><a class="back" href="index.html">← Compteur</a></header>
 <div id="map"></div>
 <div class="row" id="seg"><button data-p="fastbike">Route</button><button data-p="gravel" class="on">Gravel</button><button data-p="mtb">VTT</button></div>
-<div class="row"><label>Distance (km)<input id="dist" type="number" inputmode="numeric" value="30" min="5" max="120"></label><label>D+ visé (m)<input id="dp" type="number" inputmode="numeric" value="400" min="0" max="3000"></label></div>
+<div class="row"><label>Distance (km)<input id="dist" type="number" inputmode="numeric" value="30" min="5" max="120"></label><label>Chemin min (%)<input id="sm" type="number" inputmode="numeric" value="0" min="0" max="100"></label><label>D+ visé (m)<input id="dp" type="number" inputmode="numeric" value="400" min="0" max="3000"></label></div>
 <div class="row"><button id="gps">📍 Ma position</button><button id="go" class="on">Générer</button></div>
 <div id="st">Touchez la carte pour choisir un départ, ou utilisez « Ma position ».</div>
 <div id="res"></div>
@@ -97,10 +97,10 @@ async function pool(list,n,fn){var out=new Array(list.length),i=0;await Promise.
 $("go").onclick=async function(){
  if(busy)return;
  if(!start){st("Choisissez d’abord un départ : touchez la carte ou « Ma position ».");return}
- var Lm=(+$("dist").value||30)*1000,T=+$("dp").value||0,done=0,N=24,i;
+ var Lm=(+$("dist").value||30)*1000,T=+$("dp").value||0,M=+$("sm").value||0,done=0,N=24,i;
  busy=true;$("go").disabled=true;layer.clearLayers();det.clearLayers();$("res").innerHTML="";
  function run(js){return pool(js,3,function(j){return route(j).then(function(x){done++;st("Calcul en cours… "+done+"/"+N);return x})})}
- function sc(c){return Math.abs(c.km*1000-Lm)/Lm*2+(T>0?Math.abs(c.asc-T)/T:0)}
+ function sc(c){return Math.abs(c.km*1000-Lm)/Lm*2+(T>0?Math.abs(c.asc-T)/T:0)+(M>0&&c.sf?Math.max(0,M-c.sf.sh.c*100)/M:0)}
  function fix(c){return{beta:c.beta,r:c.r*Lm/(c.km*1000)}}
  // tour 1 : 8 directions pour repérer le relief
  var b0=Math.random()*360,j1=[];for(i=0;i<8;i++)j1.push({beta:(b0+i*45)%360,r:Lm/7});
@@ -114,8 +114,8 @@ $("go").onclick=async function(){
  if(!all.length){st("Le serveur n’a renvoyé aucun parcours. Réessayez dans un instant ou changez de départ.");return}
  all.sort(function(a,b){return sc(a)-sc(b)});
  var list=[];all.forEach(function(c){if(list.length<4&&list.every(function(l){var d=Math.abs(l.beta-c.beta)%360;return Math.min(d,360-d)>=10}))list.push(c)});
- var ok=list.filter(function(c){return Math.abs(c.km*1000-Lm)<=Lm*.1&&(T<=0||Math.abs(c.asc-T)<=T*.25)});
- st(ok.length?ok.length+" parcours dans vos critères (distance ±10 %"+(T>0?", D+ ±25 %":"")+").":"Aucun parcours exact. Voici les plus proches : essayez un autre départ, ou un D+ plus réaliste pour la zone.");
+ var ok=list.filter(function(c){return Math.abs(c.km*1000-Lm)<=Lm*.1&&(T<=0||Math.abs(c.asc-T)<=T*.25)&&(M<=0||!c.sf||c.sf.sh.c*100>=M-5)});
+ st(ok.length?ok.length+" parcours dans vos critères (distance ±10 %"+(T>0?", D+ ±25 %":"")+(M>0?", chemin ≥ "+M+" %":"")+").":"Aucun parcours exact. Voici les plus proches : essayez un autre départ, ou un D+ plus réaliste pour la zone.");
  show(list);
 };
 function pct(h){return[["r","goudron"],["c","chemin"],["o","autre"]].filter(function(x){return h[x[0]]>=.01}).map(function(x){return Math.round(h[x[0]]*100)+" % "+x[1]}).join(" · ")}
