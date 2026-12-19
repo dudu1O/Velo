@@ -36,23 +36,23 @@ input{display:block;width:100%;margin-top:4px;padding:11px;font:inherit;font-siz
 <header><h1>🧭 Générer un parcours</h1><a class="back" href="index.html">← Compteur</a></header>
 <div id="map"></div>
 <div class="row" id="seg"><button data-p="fastbike">Route</button><button data-p="gravel" class="on">Gravel</button><button data-p="mtb">VTT</button></div>
+<div class="row" id="dir"><button data-b="" class="on">Auto</button><button data-b="0">Nord</button><button data-b="90">Est</button><button data-b="180">Sud</button><button data-b="270">Ouest</button></div>
 <div class="row"><label>Distance (km)<input id="dist" type="number" inputmode="numeric" value="30" min="5" max="120"></label><label>Chemin min (%)<input id="sm" type="number" inputmode="numeric" value="0" min="0" max="100"></label><label>D+ visé (m)<input id="dp" type="number" inputmode="numeric" value="400" min="0" max="3000"></label></div>
 <div class="row"><button id="gps">📍 Ma position</button><button id="go" class="on">Générer</button></div>
-<div class="row"><button id="cols">⛰ Cols autour du départ</button></div>
 <div id="st">Touchez la carte pour choisir un départ, ou utilisez « Ma position ».</div>
 <div id="res"></div>
-<p class="note">Sur la carte, « Voir » colore le tracé : bleu = goudron, orange = chemin, gris = autre. Le revêtement vient des données OpenStreetMap, parfois incomplètes. Les cols viennent d’OpenStreetMap via Overpass : vérifiez qu’ils sont bien accessibles à vélo. Parcours calculés avec BRouter sur les données OpenStreetMap. Vérifiez toujours le parcours avant de partir : chemins, accès et interdictions peuvent avoir changé.</p>
+<p class="note">Sur la carte, « Voir » colore le tracé : bleu = goudron, orange = chemin, gris = autre. Le revêtement vient des données OpenStreetMap, parfois incomplètes. Parcours calculés avec BRouter sur les données OpenStreetMap. Vérifiez toujours le parcours avant de partir : chemins, accès et interdictions peuvent avoir changé.</p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)},rad=Math.PI/180,H="https://brouter.de/brouter";
-var prof="gravel",via=null,vm=null,cm=[],start=null,mk=null,cands=[],busy=false,COL=["#2563eb","#d9480f","#8e44ad","#1f8a4c"];
+var prof="gravel",dirSel=null,start=null,mk=null,cands=[],busy=false,COL=["#2563eb","#d9480f","#8e44ad","#1f8a4c"];
 var map=L.map("map").setView([46.6,2.5],6);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
 var layer=L.layerGroup().addTo(map);
 function st(t){$("st").textContent=t}
-function setStart(la,lo){start=[la,lo];clearCols();if(mk)mk.setLatLng(start);else mk=L.circleMarker(start,{radius:8,color:"#fff",weight:3,fillColor:"#1f8a4c",fillOpacity:1}).addTo(map);map.setView(start,Math.max(map.getZoom(),11));st("Départ choisi. Réglez vos critères puis appuyez sur Générer.")}
+function setStart(la,lo){start=[la,lo];if(mk)mk.setLatLng(start);else mk=L.circleMarker(start,{radius:8,color:"#fff",weight:3,fillColor:"#1f8a4c",fillOpacity:1}).addTo(map);map.setView(start,Math.max(map.getZoom(),11));st("Départ choisi. Réglez vos critères puis appuyez sur Générer.")}
 map.on("click",function(e){setStart(e.latlng.lat,e.latlng.lng)});
 $("gps").onclick=function(){st("Recherche de votre position…");navigator.geolocation.getCurrentPosition(function(p){setStart(p.coords.latitude,p.coords.longitude)},function(e){st("Position indisponible : touchez la carte pour choisir un départ.")},{enableHighAccuracy:true,timeout:15000})};
 document.querySelectorAll("#seg button").forEach(function(b){b.onclick=function(){prof=b.dataset.p;document.querySelectorAll("#seg button").forEach(function(x){x.classList.toggle("on",x===b)})}});
@@ -83,7 +83,7 @@ function surf(p,co){
  return{sh:{r:sh.r/t,c:sh.c/t,o:sh.o/t},pc:pc};
 }
 async function route(j){
- var pts=(via?[start,via,dest(start,j.beta,j.r),start]:loopPts(start,j.beta,j.r)).map(function(p){return p[1].toFixed(5)+","+p[0].toFixed(5)}).join("%7C");
+ var pts=loopPts(start,j.beta,j.r).map(function(p){return p[1].toFixed(5)+","+p[0].toFixed(5)}).join("%7C");
  var ctl=new AbortController(),to=setTimeout(function(){ctl.abort()},30000);
  try{
   var r=await fetch(H+"?lonlats="+pts+"&profile="+prof+"&alternativeidx=0&format=geojson",{signal:ctl.signal});
@@ -93,26 +93,7 @@ async function route(j){
   return{km:+p["track-length"]/1000,asc:+(p["filtered ascend"]||p["plain-ascend"]||0),c:co,beta:j.beta,r:j.r,sf:sf};
  }catch(e){return null}finally{clearTimeout(to)}
 }
-function bear(a,b){var y=Math.sin((b[1]-a[1])*rad)*Math.cos(b[0]*rad),x=Math.cos(a[0]*rad)*Math.sin(b[0]*rad)-Math.sin(a[0]*rad)*Math.cos(b[0]*rad)*Math.cos((b[1]-a[1])*rad);return(Math.atan2(y,x)/rad+360)%360}
-function clearCols(){cm.forEach(function(m){map.removeLayer(m)});cm=[];via=null}
-function colStyle(m,on){m.setStyle({fillColor:on?"#d9480f":"#ffffff",color:on?"#fff":"#d9480f",radius:on?11:8,fillOpacity:1,weight:3})}
-$("cols").onclick=async function(){
- if(!start){st("Choisissez d’abord un départ.");return}
- var R=Math.round((+$("dist").value||30)*400);clearCols();st("Recherche des cols dans un rayon de "+Math.round(R/1000)+" km…");
- var q='[out:json][timeout:20];(node["mountain_pass"="yes"](around:'+R+','+start[0]+','+start[1]+');node["natural"="saddle"]["name"](around:'+R+','+start[0]+','+start[1]+'););out body 40;',ctl=new AbortController(),to=setTimeout(function(){ctl.abort()},25000);
- try{
-  var r=await fetch("https://overpass-api.de/api/interpreter?data="+encodeURIComponent(q),{signal:ctl.signal});
-  if(!r.ok)throw 0;var el=(await r.json()).elements;
-  if(!el.length){st("Aucun col répertorié dans ce rayon. Essayez un départ plus en montagne ou une distance plus grande.");return}
-  el.forEach(function(e){
-   var t=e.tags||{},m=L.circleMarker([e.lat,e.lon],{radius:8}).addTo(map);colStyle(m,false);
-   m.bindTooltip((t.name||"Col sans nom")+(t.ele?" · "+Math.round(parseFloat(t.ele))+" m":""));
-   m.on("click",function(ev){L.DomEvent.stopPropagation(ev);var on=via&&via[0]===e.lat&&via[1]===e.lon;cm.forEach(function(x){colStyle(x,false)});
-    if(on){via=null;st("Aucun col imposé.")}else{via=[e.lat,e.lon];colStyle(m,true);st("Passage imposé par : "+(t.name||"col sans nom")+". Appuyez sur Générer.")}});
-   cm.push(m)});
-  st(el.length+" col(s) trouvé(s) : touchez-en un pour imposer le passage, puis Générer.");
- }catch(e){st("Impossible de joindre le service des cols. Réessayez plus tard.")}finally{clearTimeout(to)}
-};
+document.querySelectorAll("#dir button").forEach(function(b){b.onclick=function(){dirSel=b.dataset.b===""?null:+b.dataset.b;document.querySelectorAll("#dir button").forEach(function(x){x.classList.toggle("on",x===b)})}});
 async function pool(list,n,fn){var out=new Array(list.length),i=0;await Promise.all(Array.from({length:n},async function(){while(i<list.length){var k=i++;out[k]=await fn(list[k])}}));return out}
 
 $("go").onclick=async function(){
@@ -125,13 +106,13 @@ $("go").onclick=async function(){
  function fix(c){return{beta:c.beta,r:c.r*Lm/(c.km*1000)}}
  // tour 1 : 8 directions pour repérer le relief
  var j1=[];
- if(via){var bv=bear(start,via);[-130,-100,-70,-40,40,70,100,130].forEach(function(x){j1.push({beta:(bv+x+360)%360,r:Lm/3})})}
+ if(dirSel!=null)[-63,-45,-27,-9,9,27,45,63].forEach(function(x){j1.push({beta:(dirSel+x+360)%360,r:Lm/7})});
  else{var b0=Math.random()*360;for(i=0;i<8;i++)j1.push({beta:(b0+i*45)%360,r:Lm/7})}
  var r1=await run(j1),all=r1.filter(Boolean);
  // tour 2 : on recale le rayon pour tomber sur la bonne distance
  var r2=await run(j1.map(function(j,k){return r1[k]?fix(r1[k]):j})),all=all.concat(r2.filter(Boolean));
  // tour 3 : on affine autour des 4 meilleures directions (±20°)
- var j3=[];all.slice().sort(function(a,b){return sc(a)-sc(b)}).slice(0,4).forEach(function(c){[-20,20].forEach(function(d){var f=fix(c);j3.push({beta:(c.beta+d+360)%360,r:f.r})})});
+ var j3=[];all.slice().sort(function(a,b){return sc(a)-sc(b)}).slice(0,4).forEach(function(c){(dirSel!=null?[-12,12]:[-20,20]).forEach(function(d){var f=fix(c),nb=(c.beta+d+360)%360;if(dirSel!=null){var df=Math.abs(nb-dirSel)%360;if(Math.min(df,360-df)>75)return}j3.push({beta:nb,r:f.r})})});
  var r3=await run(j3);all=all.concat(r3.filter(Boolean));
  busy=false;$("go").disabled=false;
  if(!all.length){st("Le serveur n’a renvoyé aucun parcours. Réessayez dans un instant ou changez de départ.");return}
