@@ -48,7 +48,8 @@ main{height:100dvh;max-width:520px;margin:0 auto;display:flex;flex-direction:col
 .c em{font-style:normal;font-size:11px;color:var(--mut);margin-left:2px}
 .warn strong{color:var(--warn)}
 .btns{display:flex;gap:8px;margin-top:8px}
-button,label.btn{flex:1;border-radius:12px;padding:13px 6px;font:inherit;font-weight:650;background:var(--card);color:var(--fg);border:1px solid var(--line);text-align:center;cursor:pointer}
+a.btn{display:block;text-decoration:none}
+button,label.btn,a.btn{flex:1;border-radius:12px;padding:13px 6px;font:inherit;font-weight:650;background:var(--card);color:var(--fg);border:1px solid var(--line);text-align:center;cursor:pointer}
 button.go{background:var(--acc);color:#06210f;border-color:var(--acc);flex:3}
 #menu{flex:1}
 input[type=file]{display:none}
@@ -91,9 +92,9 @@ input[type=file]{display:none}
 <div class="btns"><button class="go" id="go">Démarrer</button><button id="menu">Menu</button></div>
 </div>
 <div id="sheet" hidden><div>
-<h2>Menu · v10<button id="shx">✕</button></h2>
+<h2>Menu · v11<button id="shx">✕</button></h2>
 <div class="g2"><div class="c"><small>Vitesse max</small><strong id="max">0.0</strong><em>km/h</em></div><div class="c"><small>Altitude</small><strong id="alt">–</strong><em>m</em></div></div>
-<div class="g2"><label class="btn">Importer GPX<input type="file" id="file" accept=".gpx,application/gpx+xml,text/xml,application/xml"></label><button id="exp">Exporter GPX</button><button id="clr" hidden>Retirer GPX</button><button id="rst">Remise à zéro</button></div>
+<div class="g2"><label class="btn">Importer GPX<input type="file" id="file" accept=".gpx,application/gpx+xml,text/xml,application/xml"></label><button id="exp">Exporter GPX</button><button id="clr" hidden>Retirer GPX</button><button id="rst">Remise à zéro</button><a class="btn" href="generateur.html" style="grid-column:1/-1">Générer un parcours</a></div>
 </div></div>
 </main>
 
@@ -402,6 +403,7 @@ try{var s=JSON.parse(load("cv_st")||"null"),has=s&&s.trace&&s.trace.length,r=loa
  if(has){st.dist=s.dist;st.moving=s.moving;st.max=s.max;st.asc=s.asc;st.trace=s.trace;
   recLine.setLatLngs(s.trace.map(function(p){return[p[0],p[1]]}));$("go").textContent="Reprendre";msg("Sortie précédente restaurée.")}
 }catch(e){}
+try{var imp=load("cv_import");if(imp){store("cv_import",null);setRoute(imp)}}catch(e){msg("Parcours importé illisible.")}
 update();
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(function(){});
 })();
