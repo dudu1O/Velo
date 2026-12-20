@@ -224,7 +224,7 @@ function setRoute(txt){
  $("nav").hidden=false;$("clr").hidden=false;$("sheet").hidden=true;tAlerted={};turnLayer.clearLayers();
  drawArrows();
  msg("Parcours : "+(route.total/1000).toFixed(1)+" km, "+route.turns.length+" virages, "+route.climbs.length+" côtes"+(route.asc?", D+ "+Math.round(route.asc[route.asc.length-1])+" m":", sans altitude dans le GPX"));
- st.nr=null;nearest();update();drawProf();
+ st.nr=null;st.anc=null;nearest();update();drawProf();
 }
 $("file").addEventListener("change",function(e){
  var f=e.target.files[0];if(!f)return;
@@ -317,9 +317,10 @@ function nearest(){
  var p=st.pos;if(!route||!p){st.nr=null;return}
  var k=Math.cos(p.lat*rad),n=route.pts.length,prev=st.nr?st.nr.i:-1;
  function scan(a,b){var best=1e12,bi=a;for(var i=a;i<=b;i++){var q=route.pts[i],dx=(q.lon-p.lon)*k,dy=q.lat-p.lat,d=dx*dx+dy*dy;if(d<best){best=d;bi=i}}return[bi,best]}
- var r=prev>=0?scan(Math.max(0,prev-10),Math.min(n-1,prev+300)):null;
- if(!r||Math.sqrt(r[1])*111320>60)r=scan(0,n-1);
- st.nr={i:r[0],off:hav(p.lat,p.lon,route.pts[r[0]].lat,route.pts[r[0]].lon)};
+ var r=prev>=0?scan(Math.max(0,prev-300),Math.min(n-1,prev+300)):null,jump=false;
+ if(!r||Math.sqrt(r[1])*111320>60){r=scan(0,n-1);jump=true}
+ var cp=route.cum[r[0]];if(jump||st.anc==null||cp>st.anc)st.anc=cp;
+ st.nr={i:r[0],off:hav(p.lat,p.lon,route.pts[r[0]].lat,route.pts[r[0]].lon),back:st.anc-cp>80};
 }
 function update(){
  $("spd").textContent=(st.run?st.speed:0).toFixed(1);
@@ -349,6 +350,7 @@ function turnUI(){
  el.className="ov";arr.setAttribute("transform","");
  if(!route||!n){$("tdist").textContent="–";$("tlbl").textContent=route?"En attente du GPS":"Importez un GPX";return}
  if(n.off>60){$("tdist").textContent=Math.round(n.off);$("tlbl").textContent="m hors tracé";return}
+ if(n.back){$("tdist").textContent="↺";$("tlbl").textContent="tracé parcouru à l’envers";el.className="ov now";return}
  var cp=route.cum[n.i],t=null,idx=-1;
  for(var j=0;j<route.turns.length;j++)if(route.turns[j].c>cp-8){t=route.turns[j];idx=j;break}
  if(!t){$("tdist").textContent=Math.round(route.total-cp);$("tlbl").textContent="m avant l’arrivée";return}

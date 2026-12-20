@@ -36,21 +36,38 @@ input{display:block;width:100%;margin-top:4px;padding:11px;font:inherit;font-siz
 <header><h1>🧭 Générer un parcours</h1><a class="back" href="index.html">← Compteur</a></header>
 <div id="map"></div>
 <div class="row" id="seg"><button data-p="fastbike">Route</button><button data-p="gravel" class="on">Gravel</button><button data-p="mtb">VTT</button></div>
-<div class="row" id="dir"><button data-b="" class="on">Auto</button><button data-b="0">Nord</button><button data-b="90">Est</button><button data-b="180">Sud</button><button data-b="270">Ouest</button></div>
-<div class="row"><label>Distance (km)<input id="dist" type="number" inputmode="numeric" value="30" min="5" max="120"></label><label>Chemin min (%)<input id="sm" type="number" inputmode="numeric" value="0" min="0" max="100"></label><label>D+ visé (m)<input id="dp" type="number" inputmode="numeric" value="400" min="0" max="3000"></label></div>
+<div class="row"><label>Distance (km)<input id="dist" type="number" inputmode="numeric" value="30" min="5" max="120"></label><label>D+ minimum (m)<input id="dp" type="number" inputmode="numeric" value="0" min="0" max="3000"></label></div>
 <div class="row"><button id="gps">📍 Ma position</button><button id="go" class="on">Générer</button></div>
 <div id="st">Touchez la carte pour choisir un départ, ou utilisez « Ma position ».</div>
 <div id="res"></div>
-<p class="note">Sur la carte, « Voir » colore le tracé : bleu = goudron, orange = chemin, gris = autre. Le revêtement vient des données OpenStreetMap, parfois incomplètes. Parcours calculés avec BRouter sur les données OpenStreetMap. Vérifiez toujours le parcours avant de partir : chemins, accès et interdictions peuvent avoir changé.</p>
+<p class="note">Parcours calculés avec BRouter sur les données OpenStreetMap. Vérifiez toujours le parcours avant de partir : chemins, accès et interdictions peuvent avoir changé.</p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)},rad=Math.PI/180,H="https://brouter.de/brouter";
-var prof="gravel",dirSel=null,start=null,mk=null,cands=[],busy=false,COL=["#2563eb","#d9480f","#8e44ad","#1f8a4c"];
+var prof="gravel",start=null,mk=null,cands=[],busy=false,COL=["#2563eb","#d9480f","#8e44ad","#1f8a4c"];
 var map=L.map("map").setView([46.6,2.5],6);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
-var layer=L.layerGroup().addTo(map);
+var layer=L.layerGroup().addTo(map),arrows=L.layerGroup().addTo(map),shown=[];
+function brg(a,b){var y=Math.sin((b[1]-a[1])*rad)*Math.cos(b[0]*rad),x=Math.cos(a[0]*rad)*Math.sin(b[0]*rad)-Math.sin(a[0]*rad)*Math.cos(b[0]*rad)*Math.cos((b[1]-a[1])*rad);return Math.atan2(y,x)/rad}
+function hv(a,b){var x=(b[0]-a[0])*rad,y=(b[1]-a[1])*rad,s=Math.sin(x/2)*Math.sin(x/2)+Math.cos(a[0]*rad)*Math.cos(b[0]*rad)*Math.sin(y/2)*Math.sin(y/2);return 12742000*Math.asin(Math.sqrt(s))}
+function drawArrows(){
+ arrows.clearLayers();
+ var z=map.getZoom(),sp=Math.max(60,156543*Math.cos(map.getCenter().lat*rad)/Math.pow(2,z)*90);
+ shown.forEach(function(o){
+  var ll=o.ll,acc=0,nx=sp/2,j;
+  for(var i=1;i<ll.length;i++){
+   acc+=hv(ll[i-1],ll[i]);
+   if(acc<nx)continue;
+   j=Math.min(ll.length-1,i+3);if(j===i)j=i-1;
+   var b=j>i?brg(ll[i],ll[j]):brg(ll[i-1],ll[i]);
+   L.marker(ll[i],{interactive:false,keyboard:false,icon:L.divIcon({className:"",iconSize:[20,20],iconAnchor:[10,10],html:'<svg viewBox="-10 -10 20 20" width="20" height="20"><path transform="rotate('+b.toFixed(0)+')" d="M0 -8 L7 6 L0 2 L-7 6 Z" fill="#fff" stroke="'+o.col+'" stroke-width="2" stroke-linejoin="round"/></svg>'})}).addTo(arrows);
+   nx=acc+sp;
+  }
+ });
+}
+map.on("zoomend",drawArrows);
 function st(t){$("st").textContent=t}
 function setStart(la,lo){start=[la,lo];if(mk)mk.setLatLng(start);else mk=L.circleMarker(start,{radius:8,color:"#fff",weight:3,fillColor:"#1f8a4c",fillOpacity:1}).addTo(map);map.setView(start,Math.max(map.getZoom(),11));st("Départ choisi. Réglez vos critères puis appuyez sur Générer.")}
 map.on("click",function(e){setStart(e.latlng.lat,e.latlng.lng)});
@@ -62,26 +79,6 @@ function dest(p,br,d){var R=6371000,b=br*rad,p1=p[0]*rad,l1=p[1]*rad,g=d/R,p2=Ma
 function loopPts(s,beta,r){var c=dest(s,beta,r),a=(beta+180)%360;return[s,dest(c,a+90,r),dest(c,a+180,r),dest(c,a+270,r),s]}
 var DIR=["nord","nord-est","est","sud-est","sud","sud-ouest","ouest","nord-ouest"];
 function dirName(b){return DIR[Math.round(b/45)%8]}
-var PAV=/^(asphalt|paved|concrete|concrete:plates|concrete:lanes|paving_stones|sett|cobblestone|metal|wood)$/,UNP=/^(unpaved|gravel|fine_gravel|compacted|ground|dirt|earth|grass|sand|mud|pebblestone|rock|gravel_turf|clay)$/;
-function cls(t){
- var m={};(t||"").split(" ").forEach(function(x){var i=x.indexOf("=");if(i>0)m[x.slice(0,i)]=x.slice(i+1)});
- if(PAV.test(m.surface||""))return"r";if(UNP.test(m.surface||""))return"c";
- if(m.tracktype==="grade1")return"r";
- var h=m.highway||"";
- if(/^(track|path|bridleway|footway|pedestrian|steps)$/.test(h))return"c";
- if(/^(cycleway|motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|(\w+_link))$/.test(h))return"r";
- return"o"}
-function hv(a,b){var R=6371000,x=(b[1]-a[1])*rad,y=(b[0]-a[0])*rad,s=Math.sin(x/2)*Math.sin(x/2)+Math.cos(a[1]*rad)*Math.cos(b[1]*rad)*Math.sin(y/2)*Math.sin(y/2);return 2*R*Math.asin(Math.sqrt(s))}
-// revêtement : part de chaque type + classe de chaque point du tracé
-function surf(p,co){
- var rows=(p.messages||[]).slice(1),md=[],t=0,sh={r:0,c:0,o:0},k=[];
- rows.forEach(function(r){var d=+r[3]||0,c=cls(r[9]);t+=d;md.push(t);k.push(c);sh[c]+=d});
- if(!t)return null;
- var cd=[0],i,j=0;for(i=1;i<co.length;i++)cd.push(cd[i-1]+hv(co[i-1],co[i]));
- var f=t/(cd[cd.length-1]||1),pc=[];
- for(i=0;i<co.length;i++){while(j<md.length-1&&md[j]<cd[i]*f)j++;pc.push(k[j])}
- return{sh:{r:sh.r/t,c:sh.c/t,o:sh.o/t},pc:pc};
-}
 async function route(j){
  var pts=loopPts(start,j.beta,j.r).map(function(p){return p[1].toFixed(5)+","+p[0].toFixed(5)}).join("%7C");
  var ctl=new AbortController(),to=setTimeout(function(){ctl.abort()},30000);
@@ -89,58 +86,42 @@ async function route(j){
   var r=await fetch(H+"?lonlats="+pts+"&profile="+prof+"&alternativeidx=0&format=geojson",{signal:ctl.signal});
   if(!r.ok)return null;
   var f=(await r.json()).features[0],p=f.properties;
-  var co=f.geometry.coordinates,sf=null;try{sf=surf(p,co)}catch(e){}
-  return{km:+p["track-length"]/1000,asc:+(p["filtered ascend"]||p["plain-ascend"]||0),c:co,beta:j.beta,r:j.r,sf:sf};
+  return{km:+p["track-length"]/1000,asc:+(p["filtered ascend"]||p["plain-ascend"]||0),c:f.geometry.coordinates,beta:j.beta,r:j.r};
  }catch(e){return null}finally{clearTimeout(to)}
 }
-document.querySelectorAll("#dir button").forEach(function(b){b.onclick=function(){dirSel=b.dataset.b===""?null:+b.dataset.b;document.querySelectorAll("#dir button").forEach(function(x){x.classList.toggle("on",x===b)})}});
 async function pool(list,n,fn){var out=new Array(list.length),i=0;await Promise.all(Array.from({length:n},async function(){while(i<list.length){var k=i++;out[k]=await fn(list[k])}}));return out}
 
 $("go").onclick=async function(){
  if(busy)return;
  if(!start){st("Choisissez d’abord un départ : touchez la carte ou « Ma position ».");return}
- var Lm=(+$("dist").value||30)*1000,T=+$("dp").value||0,M=+$("sm").value||0,done=0,N=24,i;
- busy=true;$("go").disabled=true;layer.clearLayers();det.clearLayers();$("res").innerHTML="";
- function run(js){return pool(js,3,function(j){return route(j).then(function(x){done++;st("Calcul en cours… "+done+"/"+N);return x})})}
- function sc(c){return Math.abs(c.km*1000-Lm)/Lm*2+(T>0?Math.abs(c.asc-T)/T:0)+(M>0&&c.sf?Math.max(0,M-c.sf.sh.c*100)/M:0)}
- function fix(c){return{beta:c.beta,r:c.r*Lm/(c.km*1000)}}
- // tour 1 : 8 directions pour repérer le relief
- var j1=[];
- if(dirSel!=null)[-63,-45,-27,-9,9,27,45,63].forEach(function(x){j1.push({beta:(dirSel+x+360)%360,r:Lm/7})});
- else{var b0=Math.random()*360;for(i=0;i<8;i++)j1.push({beta:(b0+i*45)%360,r:Lm/7})}
- var r1=await run(j1),all=r1.filter(Boolean);
- // tour 2 : on recale le rayon pour tomber sur la bonne distance
- var r2=await run(j1.map(function(j,k){return r1[k]?fix(r1[k]):j})),all=all.concat(r2.filter(Boolean));
- // tour 3 : on affine autour des 4 meilleures directions (±20°)
- var j3=[];all.slice().sort(function(a,b){return sc(a)-sc(b)}).slice(0,4).forEach(function(c){(dirSel!=null?[-12,12]:[-20,20]).forEach(function(d){var f=fix(c),nb=(c.beta+d+360)%360;if(dirSel!=null){var df=Math.abs(nb-dirSel)%360;if(Math.min(df,360-df)>75)return}j3.push({beta:nb,r:f.r})})});
- var r3=await run(j3);all=all.concat(r3.filter(Boolean));
+ var Lm=(+$("dist").value||30)*1000,minD=+$("dp").value||0,done=0;
+ busy=true;$("go").disabled=true;layer.clearLayers();arrows.clearLayers();shown=[];$("res").innerHTML="";
+ function prog(x){done++;st("Calcul en cours… "+done+"/16")}
+ var b0=Math.random()*360,j1=[];for(var i=0;i<8;i++)j1.push({beta:(b0+i*45)%360,r:Lm/7});
+ var r1=await pool(j1,3,function(j){return route(j).then(function(x){prog();return x})});
+ var j2=j1.map(function(j,i){return r1[i]?{beta:j.beta,r:j.r*Lm/(r1[i].km*1000)}:{beta:j.beta,r:j.r}});
+ var r2=await pool(j2,3,function(j){return route(j).then(function(x){prog();return x})});
+ cands=r2.map(function(x,i){return x||r1[i]}).filter(Boolean);
  busy=false;$("go").disabled=false;
- if(!all.length){st("Le serveur n’a renvoyé aucun parcours. Réessayez dans un instant ou changez de départ.");return}
- all.sort(function(a,b){return sc(a)-sc(b)});
- var list=[];all.forEach(function(c){if(list.length<4&&list.every(function(l){var d=Math.abs(l.beta-c.beta)%360;return Math.min(d,360-d)>=10}))list.push(c)});
- var ok=list.filter(function(c){return Math.abs(c.km*1000-Lm)<=Lm*.1&&(T<=0||Math.abs(c.asc-T)<=T*.25)&&(M<=0||!c.sf||c.sf.sh.c*100>=M-5)});
- st(ok.length?ok.length+" parcours dans vos critères (distance ±10 %"+(T>0?", D+ ±25 %":"")+(M>0?", chemin ≥ "+M+" %":"")+").":"Aucun parcours exact. Voici les plus proches : essayez un autre départ, ou un D+ plus réaliste pour la zone.");
+ if(!cands.length){st("Le serveur n’a renvoyé aucun parcours. Réessayez dans un instant ou changez de départ.");return}
+ function score(c){return Math.abs(c.km*1000-Lm)/Lm+(minD>0?Math.max(0,minD-c.asc)/minD*.5:0)}
+ var ok=cands.filter(function(c){return Math.abs(c.km*1000-Lm)<=Lm*.12&&c.asc>=minD});
+ var list=(ok.length?ok:cands).sort(function(a,b){return score(a)-score(b)}).slice(0,4);
+ st(ok.length?list.length+" parcours correspondent à vos critères.":"Aucun parcours ne respecte tous vos critères. Voici les plus proches : essayez un D+ plus bas, une autre distance, ou un autre départ.");
  show(list);
 };
-function pct(h){return[["r","goudron"],["c","chemin"],["o","autre"]].filter(function(x){return h[x[0]]>=.01}).map(function(x){return Math.round(h[x[0]]*100)+" % "+x[1]}).join(" · ")}
-var SC={r:"#2563eb",c:"#c2410c",o:"#9ca3af"},det=L.layerGroup().addTo(map);
-function detail(c){
- det.clearLayers();if(!c.sf)return;
- var ll=c.c.map(function(p){return[p[1],p[0]]}),a=0;
- for(var i=1;i<=ll.length;i++)if(i===ll.length||c.sf.pc[i]!==c.sf.pc[a]){L.polyline(ll.slice(a,i+1>ll.length?i:i+1),{color:SC[c.sf.pc[a]],weight:7,opacity:1}).addTo(det);a=i}
-}
 function show(list){
- var res=$("res");res.innerHTML="";var all=L.featureGroup().addTo(layer);
+ var res=$("res");res.innerHTML="";var all=L.featureGroup().addTo(layer);shown=[];
  list.forEach(function(c,i){
-  var ll=c.c.map(function(p){return[p[1],p[0]]}),pl=L.polyline(ll,{color:COL[i],weight:4,opacity:.85}).addTo(all);
+  var ll=c.c.map(function(p){return[p[1],p[0]]}),pl=L.polyline(ll,{color:COL[i],weight:4,opacity:.85}).addTo(all);shown.push({ll:ll,col:COL[i]});
   var d=document.createElement("div");d.className="card";
-  d.innerHTML='<b><span class="dot" style="background:'+COL[i]+'"></span>'+c.km.toFixed(1).replace(".",",")+' km · D+ '+Math.round(c.asc)+' m</b><br><small>Direction '+dirName(c.beta)+'</small>'+(c.sf?'<br><small>'+pct(c.sf.sh)+'</small>':'')+'<div class="row"><button class="v">Voir</button><button class="u on">Utiliser</button><button class="x">Exporter</button></div>';
-  d.querySelector(".v").onclick=function(){all.eachLayer(function(l){l.setStyle({weight:4,opacity:.35})});pl.setStyle({weight:7,opacity:1});pl.bringToFront();detail(c);map.fitBounds(pl.getBounds(),{padding:[20,20]})};
+  d.innerHTML='<b><span class="dot" style="background:'+COL[i]+'"></span>'+c.km.toFixed(1).replace(".",",")+' km · D+ '+Math.round(c.asc)+' m</b><br><small>Flèches = sens du parcours · la boucle s’éloigne vers le '+dirName(c.beta)+'</small><div class="row"><button class="v">Voir</button><button class="u on">Utiliser</button><button class="x">Exporter</button></div>';
+  d.querySelector(".v").onclick=function(){all.eachLayer(function(l){l.setStyle({weight:4,opacity:.35})});pl.setStyle({weight:7,opacity:1});pl.bringToFront();map.fitBounds(pl.getBounds(),{padding:[20,20]})};
   d.querySelector(".u").onclick=function(){try{localStorage.setItem("cv_import",gpx(c,i))}catch(e){st("Impossible de transmettre le parcours au compteur.");return}location.href="index.html"};
   d.querySelector(".x").onclick=function(){exp(c,i)};
   res.appendChild(d);
  });
- map.fitBounds(all.getBounds(),{padding:[20,20]});
+ map.fitBounds(all.getBounds(),{padding:[20,20]});drawArrows();
 }
 function gpx(c,i){var n="Parcours "+({fastbike:"route",gravel:"gravel",mtb:"VTT"}[prof])+" "+c.km.toFixed(0)+" km",x='<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Compteur vélo" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>'+n+'</name><trkseg>\n';
  c.c.forEach(function(p){x+='<trkpt lat="'+p[1].toFixed(6)+'" lon="'+p[0].toFixed(6)+'"><ele>'+(+p[2]||0).toFixed(1)+'</ele></trkpt>\n'});
