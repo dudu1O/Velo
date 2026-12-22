@@ -171,10 +171,10 @@ function show(list){
  list.forEach(function(c,i){
   var ll=c.c.map(function(p){return[p[1],p[0]]}),pl=L.polyline(ll,{color:COL[i],weight:4,opacity:.85}).addTo(all);shown.push({ll:ll,col:COL[i]});
   var seg=[];for(var n=1;n<ll.length;n++)if(c.c[n].bad)seg.push([ll[n-1],ll[n]]);
-  if(seg.length)L.polyline(seg,{color:"#f59e0b",weight:4,dashArray:"2 8"}).addTo(all);
+  var warn=seg.length?L.polyline(seg,{color:"#facc15",weight:5,dashArray:"2 8"}).addTo(all):null;
   var d=document.createElement("div");d.className="card";
-  d.innerHTML='<b><span class="dot" style="background:'+COL[i]+'"></span>'+c.km.toFixed(1).replace(".",",")+' km · D+ '+Math.round(c.asc)+' m</b><br><small>Flèches = sens du parcours · la boucle s’éloigne vers le '+dirName(c.beta)+(c.rt>=.02?' · '+Math.round(c.rt*100)+' % de retour sur ses pas':'')+(c.cut?' · '+c.cut+' cul-de-sac retiré'+(c.cut>1?'s':''):'')+(c.bad==null?' · état des chemins inconnu':' · '+(c.bad/1000).toFixed(1).replace(".",",")+' km de chemins à vérifier')+'</small><div class="row"><button class="v">Voir</button><button class="u on">Utiliser</button><button class="x">Exporter</button></div>';
-  d.querySelector(".v").onclick=function(){all.eachLayer(function(l){l.setStyle(l.options.dashArray?{opacity:.6}:{weight:4,opacity:.35})});pl.setStyle({weight:7,opacity:1});pl.bringToFront();map.fitBounds(pl.getBounds(),{padding:[20,20]})};
+  d.innerHTML='<b><span class="dot" style="background:'+COL[i]+'"></span>'+c.km.toFixed(1).replace(".",",")+' km · D+ '+Math.round(c.asc)+' m</b><br><small>Flèches = sens du parcours · la boucle s’éloigne vers '+(/^(est|ouest)$/.test(dirName(c.beta))?'l’':'le ')+dirName(c.beta)+(c.rt>=.02?' · '+Math.round(c.rt*100)+' % de retour sur ses pas':'')+(c.cut?' · '+c.cut+(c.cut>1?' culs-de-sac retirés':' cul-de-sac retiré'):'')+(c.bad==null?' · état des chemins inconnu':' · '+(c.bad/1000).toFixed(1).replace(".",",")+' km de chemins à vérifier')+'</small><div class="row"><button class="v">Voir</button><button class="u on">Utiliser</button><button class="x">Exporter</button></div>';
+  d.querySelector(".v").onclick=function(){all.eachLayer(function(l){l.setStyle(l.options.dashArray?{opacity:.6}:{weight:4,opacity:.35})});pl.setStyle({weight:7,opacity:1});pl.bringToFront();if(warn){warn.setStyle({opacity:1});warn.bringToFront()}map.fitBounds(pl.getBounds(),{padding:[20,20]})};
   d.querySelector(".u").onclick=function(){try{localStorage.setItem("cv_import",gpx(c,i));localStorage.setItem("cv_prof",prof)}catch(e){st("Impossible de transmettre le parcours au compteur.");return}location.href="index.html"};
   d.querySelector(".x").onclick=function(){exp(c,i)};
   res.appendChild(d);
