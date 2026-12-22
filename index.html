@@ -92,7 +92,7 @@ input[type=file]{display:none}
 <div class="btns"><button class="go" id="go">Démarrer</button><button id="menu">Menu</button></div>
 </div>
 <div id="sheet" hidden><div>
-<h2>Menu · v12<button id="shx">✕</button></h2>
+<h2>Menu · v13<button id="shx">✕</button></h2>
 <div class="g2"><div class="c"><small>Vitesse max</small><strong id="max">0.0</strong><em>km/h</em></div><div class="c"><small>Altitude</small><strong id="alt">–</strong><em>m</em></div></div>
 <div class="g2"><label class="btn">Importer GPX<input type="file" id="file" accept=".gpx,application/gpx+xml,text/xml,application/xml"></label><button id="exp">Exporter GPX</button><button id="clr" hidden>Retirer GPX</button><button id="rst">Remise à zéro</button><a class="btn" href="generateur.html" style="grid-column:1/-1">Générer un parcours</a></div>
 </div></div>
@@ -119,6 +119,7 @@ var routeLine=L.polyline([],{color:"#2563eb",weight:5,opacity:.85}).addTo(map);
 var recLine=L.polyline([],{color:"#1f8a4c",weight:4}).addTo(map);
 var me=L.marker([0,0],{interactive:false,keyboard:false,zIndexOffset:1000,icon:L.divIcon({className:"me",iconSize:[44,44],iconAnchor:[22,22],html:'<svg viewBox="-30 -30 60 60" width="44" height="44"><g id="mearr"><path d="M0 -24 L17 20 L0 10 L-17 20 Z" fill="#1f8a4c" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></g></svg>'})});
 var turnLayer=L.layerGroup().addTo(map);
+var arrowLayer=L.layerGroup().addTo(map);
 map.on("dragstart",function(){follow=false});
 var head=load("cv_head")!=="0",hdg=0,rotc=0;
 function rot(){var t=head?"rotate("+(-rotc)+"deg)":"none";$("map").style.transform=t;$("cmp").style.transform=t;var a=$("mearr");if(a)a.setAttribute("transform","rotate("+rotc+")")}
@@ -144,6 +145,18 @@ try{new ResizeObserver(sizeMap).observe($("mapw"))}catch(e){}
 
 // ---------- GPX import ----------
 function brg(a,b){var y=Math.sin((b.lon-a.lon)*rad)*Math.cos(b.lat*rad),x=Math.cos(a.lat*rad)*Math.sin(b.lat*rad)-Math.sin(a.lat*rad)*Math.cos(b.lat*rad)*Math.cos((b.lon-a.lon)*rad);return Math.atan2(y,x)/rad}
+function drawArrows(){
+ arrowLayer.clearLayers();if(!route)return;
+ var z=map.getZoom(),mpp=156543*Math.cos((route.pts[0].lat)*rad)/Math.pow(2,z),sp=Math.max(60,mpp*110),nx=sp/2,p=route.pts,c=route.cum,i,j;
+ for(i=1;i<p.length;i++){
+  if(c[i]<nx)continue;
+  j=i;while(j<p.length-1&&c[j]-c[i-1]<12)j++;
+  var b=brg(p[i-1],p[j]);
+  L.marker([p[i].lat,p[i].lon],{interactive:false,keyboard:false,icon:L.divIcon({className:"me",iconSize:[18,18],iconAnchor:[9,9],html:'<svg viewBox="-10 -10 20 20" width="18" height="18"><path transform="rotate('+b.toFixed(0)+')" d="M0 -8 L7 6 L0 2 L-7 6 Z" fill="#fff" stroke="#1d4ed8" stroke-width="1.8" stroke-linejoin="round"/></svg>'})}).addTo(arrowLayer);
+  nx=c[i]+sp;
+ }
+}
+map.on("zoomend",drawArrows);
 function turns(r){
  var K=[0],j;for(j=1;j<r.pts.length;j++)if(r.cum[j]-r.cum[K[K.length-1]]>=8)K.push(j);
  var P=K.map(function(k){return r.pts[k]}),C=K.map(function(k){return r.cum[k]}),n=P.length,W=30,cand=[],a=0,b=0,i,out=[],lc=-1e9;
@@ -209,9 +222,9 @@ function setRoute(txt){
  routeLine.setLatLngs(route.pts.map(function(p){return[p.lat,p.lon]}));
  var pd=Math.round(map.getSize().x/6)+8;map.fitBounds(routeLine.getBounds(),{padding:[pd,pd]});follow=false;
  $("nav").hidden=false;$("clr").hidden=false;$("sheet").hidden=true;tAlerted={};turnLayer.clearLayers();
- route.turns.forEach(function(t){var q=route.pts[t.i];L.circleMarker([q.lat,q.lon],{radius:4,color:"#d9480f",weight:2,fillOpacity:.9}).addTo(turnLayer)});
+ drawArrows();
  msg("Parcours : "+(route.total/1000).toFixed(1)+" km, "+route.turns.length+" virages, "+route.climbs.length+" côtes"+(route.asc?", D+ "+Math.round(route.asc[route.asc.length-1])+" m":", sans altitude dans le GPX"));
- st.nr=null;nearest();update();drawProf();
+ st.nr=null;st.anc=null;nearest();update();drawProf();
 }
 $("file").addEventListener("change",function(e){
  var f=e.target.files[0];if(!f)return;
@@ -221,7 +234,7 @@ $("file").addEventListener("change",function(e){
 });
 
 $("clr").addEventListener("click",function(){
- route=null;nogos=[];$("blk").hidden=true;routeLine.setLatLngs([]);turnLayer.clearLayers();store("cv_route",null);
+ route=null;nogos=[];$("blk").hidden=true;routeLine.setLatLngs([]);turnLayer.clearLayers();arrowLayer.clearLayers();store("cv_route",null);
  $("nav").hidden=true;$("clr").hidden=true;$("sheet").hidden=true;st.nr=null;msg("Parcours retiré.");update();drawProf();
 });
 
@@ -304,9 +317,10 @@ function nearest(){
  var p=st.pos;if(!route||!p){st.nr=null;return}
  var k=Math.cos(p.lat*rad),n=route.pts.length,prev=st.nr?st.nr.i:-1;
  function scan(a,b){var best=1e12,bi=a;for(var i=a;i<=b;i++){var q=route.pts[i],dx=(q.lon-p.lon)*k,dy=q.lat-p.lat,d=dx*dx+dy*dy;if(d<best){best=d;bi=i}}return[bi,best]}
- var r=prev>=0?scan(Math.max(0,prev-10),Math.min(n-1,prev+300)):null;
- if(!r||Math.sqrt(r[1])*111320>60)r=scan(0,n-1);
- st.nr={i:r[0],off:hav(p.lat,p.lon,route.pts[r[0]].lat,route.pts[r[0]].lon)};
+ var r=prev>=0?scan(Math.max(0,prev-300),Math.min(n-1,prev+300)):null,jump=false;
+ if(!r||Math.sqrt(r[1])*111320>60){r=scan(0,n-1);jump=true}
+ var cp=route.cum[r[0]];if(jump||st.anc==null||cp>st.anc)st.anc=cp;
+ st.nr={i:r[0],off:hav(p.lat,p.lon,route.pts[r[0]].lat,route.pts[r[0]].lon),back:st.anc-cp>80};
 }
 function update(){
  $("spd").textContent=(st.run?st.speed:0).toFixed(1);
@@ -360,6 +374,7 @@ function turnUI(){
  if(n.off<30){offAl=false;if(++onN>=3||lastOn<0)lastOn=n.i}else onN=0;
  if(n.off>60){$("tdist").textContent=Math.round(n.off);$("tlbl").textContent="m hors tracé";el.className="ov now";
   if(st.run&&!offAl){offAl=true;beep(4);msg("Vous avez quitté le parcours.")}return}
+ if(n.back){$("tdist").textContent="↺";$("tlbl").textContent="tracé parcouru à l’envers";el.className="ov now";return}
  var cp=route.cum[n.i],t=null,idx=-1;
  for(var j=0;j<route.turns.length;j++)if(route.turns[j].c>cp-8){t=route.turns[j];idx=j;break}
  if(!t){$("tdist").textContent=Math.round(route.total-cp);$("tlbl").textContent="m avant l’arrivée";return}
