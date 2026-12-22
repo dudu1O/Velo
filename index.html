@@ -69,7 +69,7 @@ input[type=file]{display:none}
 <div id="map"></div>
 <div class="ov" id="cmp">N</div>
 <div class="ov" id="turn"><svg viewBox="0 0 100 100"><g id="arr"><path d="M50 8 L80 46 H59 V92 H41 V46 H20 Z"/></g></svg><div><strong id="tdist">–</strong><span id="tlbl">Importez un GPX</span></div></div>
-<div class="ov" id="mc"><button id="hd">Cap</button><button id="zin">+</button><button id="zout">−</button><button id="ctr">⌖</button></div>
+<div class="ov" id="mc"><button id="hd">Cap</button><button id="zin">+</button><button id="zout">−</button><button id="ctr">⌖</button><button id="blk" title="Chemin impraticable" aria-label="Chemin impraticable" hidden>⛔</button></div>
 <div class="ov" id="spdb"><strong id="spd">0.0</strong><em>km/h</em></div>
 <div class="ov" id="gps"><b></b><span>GPS en attente</span></div>
 <div class="ov" id="attr">© OpenStreetMap</div>
@@ -109,7 +109,7 @@ function css(v){return getComputedStyle(document.documentElement).getPropertyVal
 function store(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}
 function load(k){try{return localStorage.getItem(k)}catch(e){return null}}
 
-var route=null,st=fresh(),watchId=null,follow=true,first=true,jumps=0,tAlerted={},ac=null;
+var lastOn=-1,onN=0,offAl=false,nogos=[],busyR=false,route=null,st=fresh(),watchId=null,follow=true,first=true,jumps=0,tAlerted={},ac=null;
 function fresh(){return{run:false,dist:0,moving:0,max:0,asc:0,lastAlt:null,last:null,lastT:null,trace:[],pos:null,speed:0,alt:null,nr:null}}
 
 // ---------- Carte ----------
@@ -119,7 +119,6 @@ var routeLine=L.polyline([],{color:"#2563eb",weight:5,opacity:.85}).addTo(map);
 var recLine=L.polyline([],{color:"#1f8a4c",weight:4}).addTo(map);
 var me=L.marker([0,0],{interactive:false,keyboard:false,zIndexOffset:1000,icon:L.divIcon({className:"me",iconSize:[44,44],iconAnchor:[22,22],html:'<svg viewBox="-30 -30 60 60" width="44" height="44"><g id="mearr"><path d="M0 -24 L17 20 L0 10 L-17 20 Z" fill="#1f8a4c" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></g></svg>'})});
 var turnLayer=L.layerGroup().addTo(map);
-var arrowLayer=L.layerGroup().addTo(map);
 map.on("dragstart",function(){follow=false});
 var head=load("cv_head")!=="0",hdg=0,rotc=0;
 function rot(){var t=head?"rotate("+(-rotc)+"deg)":"none";$("map").style.transform=t;$("cmp").style.transform=t;var a=$("mearr");if(a)a.setAttribute("transform","rotate("+rotc+")")}
@@ -145,18 +144,6 @@ try{new ResizeObserver(sizeMap).observe($("mapw"))}catch(e){}
 
 // ---------- GPX import ----------
 function brg(a,b){var y=Math.sin((b.lon-a.lon)*rad)*Math.cos(b.lat*rad),x=Math.cos(a.lat*rad)*Math.sin(b.lat*rad)-Math.sin(a.lat*rad)*Math.cos(b.lat*rad)*Math.cos((b.lon-a.lon)*rad);return Math.atan2(y,x)/rad}
-function drawArrows(){
- arrowLayer.clearLayers();if(!route)return;
- var z=map.getZoom(),mpp=156543*Math.cos((route.pts[0].lat)*rad)/Math.pow(2,z),sp=Math.max(60,mpp*110),nx=sp/2,p=route.pts,c=route.cum,i,j;
- for(i=1;i<p.length;i++){
-  if(c[i]<nx)continue;
-  j=i;while(j<p.length-1&&c[j]-c[i-1]<12)j++;
-  var b=brg(p[i-1],p[j]);
-  L.marker([p[i].lat,p[i].lon],{interactive:false,keyboard:false,icon:L.divIcon({className:"me",iconSize:[18,18],iconAnchor:[9,9],html:'<svg viewBox="-10 -10 20 20" width="18" height="18"><path transform="rotate('+b.toFixed(0)+')" d="M0 -8 L7 6 L0 2 L-7 6 Z" fill="#fff" stroke="#1d4ed8" stroke-width="1.8" stroke-linejoin="round"/></svg>'})}).addTo(arrowLayer);
-  nx=c[i]+sp;
- }
-}
-map.on("zoomend",drawArrows);
 function turns(r){
  var K=[0],j;for(j=1;j<r.pts.length;j++)if(r.cum[j]-r.cum[K[K.length-1]]>=8)K.push(j);
  var P=K.map(function(k){return r.pts[k]}),C=K.map(function(k){return r.cum[k]}),n=P.length,W=30,cand=[],a=0,b=0,i,out=[],lc=-1e9;
@@ -218,23 +205,23 @@ function parseGpx(txt){
  return r;
 }
 function setRoute(txt){
- route=parseGpx(txt);store("cv_route",txt);
+ route=parseGpx(txt);store("cv_route",txt);lastOn=-1;onN=0;offAl=false;
  routeLine.setLatLngs(route.pts.map(function(p){return[p.lat,p.lon]}));
  var pd=Math.round(map.getSize().x/6)+8;map.fitBounds(routeLine.getBounds(),{padding:[pd,pd]});follow=false;
  $("nav").hidden=false;$("clr").hidden=false;$("sheet").hidden=true;tAlerted={};turnLayer.clearLayers();
- drawArrows();
+ route.turns.forEach(function(t){var q=route.pts[t.i];L.circleMarker([q.lat,q.lon],{radius:4,color:"#d9480f",weight:2,fillOpacity:.9}).addTo(turnLayer)});
  msg("Parcours : "+(route.total/1000).toFixed(1)+" km, "+route.turns.length+" virages, "+route.climbs.length+" côtes"+(route.asc?", D+ "+Math.round(route.asc[route.asc.length-1])+" m":", sans altitude dans le GPX"));
- st.nr=null;st.anc=null;nearest();update();drawProf();
+ st.nr=null;nearest();update();drawProf();
 }
 $("file").addEventListener("change",function(e){
  var f=e.target.files[0];if(!f)return;
  var r=new FileReader();
- r.onload=function(){try{setRoute(r.result)}catch(err){msg(err.message)}};
+ r.onload=function(){try{nogos=[];store("cv_prof",null);setRoute(r.result)}catch(err){msg(err.message)}};
  r.readAsText(f);e.target.value="";
 });
 
 $("clr").addEventListener("click",function(){
- route=null;routeLine.setLatLngs([]);turnLayer.clearLayers();arrowLayer.clearLayers();store("cv_route",null);
+ route=null;nogos=[];$("blk").hidden=true;routeLine.setLatLngs([]);turnLayer.clearLayers();store("cv_route",null);
  $("nav").hidden=true;$("clr").hidden=true;$("sheet").hidden=true;st.nr=null;msg("Parcours retiré.");update();drawProf();
 });
 
@@ -317,10 +304,9 @@ function nearest(){
  var p=st.pos;if(!route||!p){st.nr=null;return}
  var k=Math.cos(p.lat*rad),n=route.pts.length,prev=st.nr?st.nr.i:-1;
  function scan(a,b){var best=1e12,bi=a;for(var i=a;i<=b;i++){var q=route.pts[i],dx=(q.lon-p.lon)*k,dy=q.lat-p.lat,d=dx*dx+dy*dy;if(d<best){best=d;bi=i}}return[bi,best]}
- var r=prev>=0?scan(Math.max(0,prev-300),Math.min(n-1,prev+300)):null,jump=false;
- if(!r||Math.sqrt(r[1])*111320>60){r=scan(0,n-1);jump=true}
- var cp=route.cum[r[0]];if(jump||st.anc==null||cp>st.anc)st.anc=cp;
- st.nr={i:r[0],off:hav(p.lat,p.lon,route.pts[r[0]].lat,route.pts[r[0]].lon),back:st.anc-cp>80};
+ var r=prev>=0?scan(Math.max(0,prev-10),Math.min(n-1,prev+300)):null;
+ if(!r||Math.sqrt(r[1])*111320>60)r=scan(0,n-1);
+ st.nr={i:r[0],off:hav(p.lat,p.lon,route.pts[r[0]].lat,route.pts[r[0]].lon)};
 }
 function update(){
  $("spd").textContent=(st.run?st.speed:0).toFixed(1);
@@ -340,6 +326,27 @@ function update(){
  }
  turnUI();
 }
+// Détour : évite la zone située 120 m devant le dernier point suivi, puis rejoint le parcours plus loin
+function along(c){var i=0;while(i<route.pts.length-1&&route.cum[i]<c)i++;return i}
+async function detour(){
+ if(busyR||!route||!st.pos)return;
+ if(!confirm("Chemin impraticable devant vous ? Calculer un détour."))return;
+ var base=lastOn>=0?route.cum[lastOn]:route.cum[st.nr.i],b=route.pts[along(base+120)];
+ var ng=nogos.concat([b.lon.toFixed(5)+","+b.lat.toFixed(5)+",60"]),j=along(base+1500+1000*nogos.length),q=route.pts[j];
+ busyR=true;msg("Calcul du détour…");
+ var ctl=new AbortController(),to=setTimeout(function(){ctl.abort()},30000);
+ try{
+  var r=await fetch("https://brouter.de/brouter?lonlats="+st.pos.lon.toFixed(5)+","+st.pos.lat.toFixed(5)+"%7C"+q.lon.toFixed(5)+","+q.lat.toFixed(5)+"&nogos="+ng.join("%7C")+"&profile="+(load("cv_prof")||"gravel")+"&alternativeidx=0&format=geojson",{signal:ctl.signal});
+  if(!r.ok)throw 0;
+  var c=(await r.json()).features[0].geometry.coordinates,x='<gpx><trk><trkseg>';
+  function add(la,lo,e){x+='<trkpt lat="'+la+'" lon="'+lo+'">'+(e!=null?'<ele>'+e+'</ele>':'')+'</trkpt>'}
+  c.forEach(function(p){add(p[1],p[0],p[2])});
+  for(var i=j+1;i<route.pts.length;i++)add(route.pts[i].lat,route.pts[i].lon,route.sm?route.sm[i]:null);
+  nogos=ng;setRoute(x+'</trkseg></trk></gpx>');follow=true;recenter();msg("Détour prêt. Suivez le nouveau tracé.");
+ }catch(e){msg("Détour impossible (réseau ou aucun chemin). Parcours inchangé.")}
+ finally{clearTimeout(to);busyR=false}
+}
+$("blk").addEventListener("click",detour);
 function beep(n){
  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();
   for(var i=0;i<n;i++){var o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.22;o.frequency.value=880;g.gain.value=.25;o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+.12)}}catch(e){}
@@ -347,10 +354,12 @@ function beep(n){
 }
 function turnUI(){
  var el=$("turn"),n=st.nr,arr=$("arr");
+ $("blk").hidden=!(route&&st.pos);
  el.className="ov";arr.setAttribute("transform","");
  if(!route||!n){$("tdist").textContent="–";$("tlbl").textContent=route?"En attente du GPS":"Importez un GPX";return}
- if(n.off>60){$("tdist").textContent=Math.round(n.off);$("tlbl").textContent="m hors tracé";return}
- if(n.back){$("tdist").textContent="↺";$("tlbl").textContent="tracé parcouru à l’envers";el.className="ov now";return}
+ if(n.off<30){offAl=false;if(++onN>=3||lastOn<0)lastOn=n.i}else onN=0;
+ if(n.off>60){$("tdist").textContent=Math.round(n.off);$("tlbl").textContent="m hors tracé";el.className="ov now";
+  if(st.run&&!offAl){offAl=true;beep(4);msg("Vous avez quitté le parcours.")}return}
  var cp=route.cum[n.i],t=null,idx=-1;
  for(var j=0;j<route.turns.length;j++)if(route.turns[j].c>cp-8){t=route.turns[j];idx=j;break}
  if(!t){$("tdist").textContent=Math.round(route.total-cp);$("tlbl").textContent="m avant l’arrivée";return}
